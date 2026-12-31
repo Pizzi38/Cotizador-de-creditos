@@ -730,19 +730,19 @@
 
   function buildMessage(capital, temPct, results){
     var lines = [];
-    lines.push("*Cotización de préstamo*");
+    lines.push("📄 *Cotización de préstamo*");
     lines.push("");
-    lines.push("Monto: " + fmtMoney(capital));
+    lines.push("💵 Monto: " + fmtMoney(capital));
     lines.push("");
     var any = false;
     results.forEach(function(r){
       if(!includeState[r.n]) return;
       any = true;
-      lines.push(r.n + (r.n === 1 ? " cuota de " : " cuotas de ") + fmtMoney(r.cuota));
+      lines.push("▪️ " + r.n + (r.n === 1 ? " cuota de " : " cuotas de ") + fmtMoney(r.cuota));
     });
     if(any) lines.push("");
-    lines.push("Primera cuota: " + fmtDate(results[0].dueDates[0]));
-    lines.push("Válida hasta el " + fmtDate(addDays(new Date(), 7)));
+    lines.push("🗓️ Primera cuota: " + fmtDate(results[0].dueDates[0]));
+    lines.push("⏳ Válida hasta el " + fmtDate(addDays(new Date(), 7)));
     return lines.join("\n");
   }
 
