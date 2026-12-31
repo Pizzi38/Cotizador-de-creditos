@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Créditos">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="manifest" href="manifest.json">
 <title>Cotizador de Créditos</title>
 <style>
@@ -125,7 +125,7 @@
   .plans{
     display:grid;
     grid-template-columns:repeat(3, 1fr);
-    gap:10px;
+    gap:8px;
   }
   .plan-chip{
     position:relative;
@@ -141,15 +141,16 @@
     border:1px solid var(--line);
     background:#12151c;
     border-radius:10px;
-    padding:10px 6px;
+    padding:5px 6px;
     text-align:center;
     font-family:ui-monospace, "SF Mono", Menlo, monospace;
     transition:border-color .15s, background .15s;
   }
   .plan-chip .box .n{
     display:block;
-    font-size:1.15rem;
+    font-size:1.05rem;
     font-weight:600;
+    line-height:1.2;
   }
   .plan-chip .box .l{
     display:block;
@@ -157,13 +158,73 @@
     color:var(--muted);
     text-transform:uppercase;
     letter-spacing:0.08em;
-    margin-top:2px;
+    margin-top:0;
   }
   .plan-chip input:checked + .box{
     border-color:var(--brass);
     background:#241d10;
   }
   .plan-chip input:checked + .box .n{ color:var(--brass); }
+
+  .otra{ margin-top:12px; }
+  .otra label{
+    display:block;
+    font-size:0.72rem;
+    text-transform:uppercase;
+    letter-spacing:0.09em;
+    color:var(--muted);
+    margin-bottom:6px;
+  }
+  .otra .input-row{
+    display:flex;
+    align-items:center;
+    background:#12151c;
+    border:1px solid var(--line);
+    border-radius:10px;
+    padding:0 12px;
+  }
+  .otra input{
+    flex:1;
+    background:transparent;
+    border:0;
+    outline:none;
+    color:var(--ink);
+    font-family:ui-monospace, "SF Mono", Menlo, monospace;
+    font-size:1.05rem;
+    padding:8px 0;
+    min-width:0;
+  }
+  .otra input::placeholder{ color:#4b5261; }
+  .cuota-edit{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    font-family:ui-monospace, "SF Mono", Menlo, monospace;
+    font-size:1.05rem;
+    font-weight:600;
+  }
+  .cuota-edit input{
+    flex:1;
+    min-width:0;
+    background:#12151c;
+    border:1px solid var(--line);
+    border-radius:8px;
+    outline:none;
+    color:var(--ink);
+    font-family:inherit;
+    font-size:1.05rem;
+    font-weight:600;
+    padding:4px 8px;
+  }
+  .cuota-edit input:focus{ border-color:var(--brass); }
+  .aviso{
+    display:none;
+    padding:10px 18px;
+    font-size:0.78rem;
+    color:var(--brass);
+    border-bottom:1px dashed var(--line);
+  }
+  .aviso.show{ display:block; }
 
   button.calc{
     width:100%;
@@ -382,9 +443,21 @@
       </div>
     </div>
     <div class="field">
+      <label for="primera">Primera cuota</label>
+      <div class="input-row">
+        <input id="primera" type="date">
+      </div>
+    </div>
+    <div class="field">
       <label>Planes a cotizar</label>
       <div class="plans" id="plans">
         <!-- generado por JS -->
+      </div>
+      <div class="otra">
+        <label for="otra">Otra cantidad</label>
+        <div class="input-row">
+          <input id="otra" inputmode="numeric" type="text" placeholder="1 a 60" autocomplete="off">
+        </div>
       </div>
     </div>
     <button class="calc" id="calcBtn">Cotizar</button>
@@ -398,6 +471,7 @@
       </div>
       <div class="tem-val" id="rTem">TEM 0%</div>
     </div>
+    <div class="aviso" id="aviso"></div>
     <div id="rows"></div>
     <div class="msg-actions">
       <label style="display:block; font-size:0.72rem; text-transform:uppercase; letter-spacing:0.09em; color:var(--muted); margin-bottom:8px;">
@@ -420,13 +494,18 @@
 (function(){
   "use strict";
 
-  var PLAN_DEFS = [1,3,6,9,12,18];
+  var PLAN_DEFS = [1,3,6,9,12,18,24,30,36];
+  var PLAN_DEFAULT = [1,3,6,9,12,18];
   var STORAGE_TEM = "cotizador_creditos_tem";
 
   var plansEl = document.getElementById("plans");
   var capitalEl = document.getElementById("capital");
   var temEl = document.getElementById("tem");
   var fechaEl = document.getElementById("fecha");
+  var primeraEl = document.getElementById("primera");
+  var otraEl = document.getElementById("otra");
+  var avisoEl = document.getElementById("aviso");
+  var primeraManual = false;
   var calcBtn = document.getElementById("calcBtn");
   var receiptEl = document.getElementById("receipt");
   var rowsEl = document.getElementById("rows");
@@ -449,7 +528,7 @@
       var input = document.createElement("input");
       input.type = "checkbox";
       input.value = n;
-      input.checked = true;
+      input.checked = PLAN_DEFAULT.indexOf(n) !== -1;
       input.dataset.n = n;
       var box = document.createElement("div");
       box.className = "box";
@@ -481,16 +560,36 @@
   // ---------- number / date helpers ----------
   function parseNum(str){
     if(!str) return NaN;
-    // acepta "1234,56" o "1234.56" o "1.234,56"
+    // montos: el punto es separador de miles, la coma es decimal
     var s = String(str).trim();
+    if(!/^[0-9.]*,?[0-9]*$/.test(s)) return NaN;
     s = s.replace(/\./g, "").replace(",", ".");
-    var n = parseFloat(s);
-    return n;
+    return parseFloat(s);
+  }
+
+  function parseTem(str){
+    if(!str) return NaN;
+    // acepta coma o punto como separador decimal
+    var s = String(str).trim().replace(",", ".");
+    if(!/^[0-9]*\.?[0-9]*$/.test(s)) return NaN;
+    return parseFloat(s);
+  }
+
+  // redondeo hacia arriba al múltiplo de 1000, tolerando error de coma flotante
+  function ceil1000(x){
+    var v = x / 1000;
+    var r = Math.round(v);
+    if(Math.abs(v - r) < 1e-6) return r * 1000;
+    return Math.ceil(v) * 1000;
   }
 
   function fmtMoney(n){
-    var rounded = Math.round(n);
-    return "$" + rounded.toLocaleString("es-AR");
+    var neg = n < 0;
+    var rounded = Math.round(Math.abs(n) * 100) / 100;
+    var parts = rounded.toFixed(2).split(".");
+    var ent = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    var dec = parts[1] === "00" ? "" : "," + parts[1].replace(/0$/, "");
+    return (neg ? "-" : "") + "$" + ent + dec;
   }
 
   function fmtDate(d){
@@ -510,6 +609,20 @@
     return d;
   }
 
+  function addDays(date, days){
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  }
+
+  function daysBetween(a, b){
+    var ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    var ub = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((ub - ua) / 86400000);
+  }
+
+  function toISO(d){
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  }
+
   function parseFechaInput(val){
     // val = "YYYY-MM-DD" del input date, en horario local para evitar desfasajes
     var parts = val.split("-");
@@ -517,11 +630,10 @@
   }
 
   // ---------- cálculo ----------
-  function calcPlan(n, capital, i, fechaOtorg){
+  function calcPlan(n, capital, i, primera){
     if(n === 1){
-      var total = capital * (1 + i);
-      var venc = addMonths(fechaOtorg, 1);
-      return { n:1, cuota: total, total: total, dueDates: [venc] };
+      var cuota1 = ceil1000(capital * (1 + i));
+      return { n:1, cuota: cuota1, total: cuota1, dueDates: [primera] };
     }
     // sistema francés, cuota fija
     var cuota;
@@ -530,9 +642,10 @@
     } else {
       cuota = capital * i * Math.pow(1+i, n) / (Math.pow(1+i, n) - 1);
     }
+    cuota = ceil1000(cuota);
     var dueDates = [];
-    for(var k=1; k<=n; k++){
-      dueDates.push(addMonths(fechaOtorg, k));
+    for(var k=0; k<n; k++){
+      dueDates.push(addMonths(primera, k));
     }
     return { n:n, cuota: cuota, total: cuota * n, dueDates: dueDates };
   }
@@ -556,15 +669,37 @@
       var details = document.createElement("div");
       details.className = "details";
       var cuotaLine = document.createElement("div");
-      cuotaLine.className = "cuota";
-      cuotaLine.textContent = (r.n === 1 ? "Único pago: " : (r.n + " x ")) + fmtMoney(r.cuota);
+      cuotaLine.className = "cuota-edit";
+      var lbl = document.createElement("span");
+      lbl.textContent = (r.n === 1 ? "Único pago: " : (r.n + " x ")) + "$";
+      var cuotaInput = document.createElement("input");
+      cuotaInput.type = "text";
+      cuotaInput.setAttribute("inputmode", "decimal");
+      cuotaInput.autocomplete = "off";
+      cuotaInput.value = fmtMoney(r.cuota).slice(1);
+      cuotaLine.appendChild(lbl);
+      cuotaLine.appendChild(cuotaInput);
       var metaLine = document.createElement("div");
       metaLine.className = "meta";
-      if(r.n === 1){
-        metaLine.innerHTML = "Vence <b>" + fmtDate(r.dueDates[0]) + "</b> · Total <b>" + fmtMoney(r.total) + "</b>";
-      } else {
-        metaLine.innerHTML = "1ª <b>" + fmtDate(r.dueDates[0]) + "</b> · última <b>" + fmtDate(r.dueDates[r.dueDates.length-1]) + "</b> · Total <b>" + fmtMoney(r.total) + "</b>";
+      function drawMeta(){
+        if(r.n === 1){
+          metaLine.innerHTML = "Vence <b>" + fmtDate(r.dueDates[0]) + "</b> · Total <b>" + fmtMoney(r.total) + "</b>";
+        } else {
+          metaLine.innerHTML = "1ª <b>" + fmtDate(r.dueDates[0]) + "</b> · última <b>" + fmtDate(r.dueDates[r.dueDates.length-1]) + "</b> · Total <b>" + fmtMoney(r.total) + "</b>";
+        }
       }
+      drawMeta();
+      cuotaInput.addEventListener("input", function(){
+        var v = parseNum(cuotaInput.value);
+        if(isNaN(v) || v <= 0) return;
+        r.cuota = v;
+        r.total = v * r.n;
+        drawMeta();
+        updateMessage(capital, temPct, results);
+      });
+      cuotaInput.addEventListener("blur", function(){
+        cuotaInput.value = fmtMoney(r.cuota).slice(1);
+      });
       details.appendChild(cuotaLine);
       details.appendChild(metaLine);
 
@@ -595,17 +730,19 @@
 
   function buildMessage(capital, temPct, results){
     var lines = [];
-    lines.push("💰 *Cotización de crédito*");
-    lines.push("Capital: " + fmtMoney(capital));
+    lines.push("*Cotización de préstamo*");
     lines.push("");
+    lines.push("Monto: " + fmtMoney(capital));
+    lines.push("");
+    var any = false;
     results.forEach(function(r){
       if(!includeState[r.n]) return;
-      if(r.n === 1){
-        lines.push("📌 1 cuota de " + fmtMoney(r.cuota));
-      } else {
-        lines.push("📌 " + r.n + " cuotas de " + fmtMoney(r.cuota));
-      }
+      any = true;
+      lines.push(r.n + (r.n === 1 ? " cuota de " : " cuotas de ") + fmtMoney(r.cuota));
     });
+    if(any) lines.push("");
+    lines.push("Primera cuota: " + fmtDate(results[0].dueDates[0]));
+    lines.push("Válida hasta el " + fmtDate(addDays(new Date(), 7)));
     return lines.join("\n");
   }
 
@@ -622,7 +759,7 @@
   // ---------- eventos ----------
   calcBtn.addEventListener("click", function(){
     var capital = parseNum(capitalEl.value);
-    var temPct = parseNum(temEl.value);
+    var temPct = parseTem(temEl.value);
     var fechaVal = fechaEl.value;
 
     if(!capital || capital <= 0){
@@ -639,9 +776,31 @@
       showToast("Elegí la fecha de otorgamiento");
       return;
     }
+    if(!primeraEl.value){
+      showToast("Elegí la fecha de primera cuota");
+      return;
+    }
+    var fechaOtorg = parseFechaInput(fechaVal);
+    var primera = parseFechaInput(primeraEl.value);
+    if(primera.getTime() <= fechaOtorg.getTime()){
+      showToast("La primera cuota debe ser posterior al otorgamiento");
+      primeraEl.focus();
+      return;
+    }
 
     var checked = Array.prototype.slice.call(plansEl.querySelectorAll("input:checked"))
       .map(function(el){ return parseInt(el.dataset.n, 10); });
+
+    var otraTxt = otraEl.value.trim();
+    if(otraTxt !== ""){
+      var otra = /^[0-9]+$/.test(otraTxt) ? parseInt(otraTxt, 10) : NaN;
+      if(isNaN(otra) || otra < 1 || otra > 60){
+        showToast("Otra cantidad: entero de 1 a 60");
+        otraEl.focus();
+        return;
+      }
+      if(checked.indexOf(otra) === -1) checked.push(otra);
+    }
 
     if(checked.length === 0){
       showToast("Elegí al menos un plan");
@@ -651,16 +810,32 @@
     saveLastTem(temEl.value);
 
     var i = temPct / 100;
-    var fechaOtorg = parseFechaInput(fechaVal);
-
     includeState = {}; // reset selección de inclusión en mensaje
     var results = checked.sort(function(a,b){return a-b;}).map(function(n){
-      return calcPlan(n, capital, i, fechaOtorg);
+      return calcPlan(n, capital, i, primera);
     });
     lastResults = results;
 
+    var dias = daysBetween(fechaOtorg, primera);
+    if(dias > 35){
+      avisoEl.textContent = "Atención: la primera cuota vence " + dias + " días después del otorgamiento (más de 35).";
+      avisoEl.classList.add("show");
+    } else {
+      avisoEl.classList.remove("show");
+    }
+
     renderResults(capital, i, temEl.value, results);
   });
+
+  // primera cuota acompaña al otorgamiento mientras no se cambie a mano
+  function syncPrimera(){
+    if(primeraManual || !fechaEl.value) return;
+    primeraEl.value = toISO(addMonths(parseFechaInput(fechaEl.value), 1));
+  }
+  fechaEl.addEventListener("input", syncPrimera);
+  fechaEl.addEventListener("change", syncPrimera);
+  primeraEl.addEventListener("input", function(){ primeraManual = true; });
+  primeraEl.addEventListener("change", function(){ primeraManual = true; });
 
   copyBtn.addEventListener("click", function(){
     msgPreviewEl.select();
@@ -687,6 +862,7 @@
   buildPlanChips();
   loadLastTem();
   fechaEl.value = todayISO();
+  syncPrimera();
 
   if("serviceWorker" in navigator){
     window.addEventListener("load", function(){
